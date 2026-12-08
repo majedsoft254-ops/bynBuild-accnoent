@@ -1,0 +1,62 @@
+name: Build Android APK
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+
+      # Fixes invalid names such as bynBuild-accnont before Flutter reads the project.
+      - name: Normalize Dart package name
+        run: |
+          sed -i -E 's/^name:[[:space:]]*.*/name: majed_accounts/' pubspec.yaml
+          grep -q '^name: majed_accounts$' pubspec.yaml
+
+      - name: Generate Android platform
+        run: flutter create --project-name=majed_accounts --platforms=android .
+
+      - name: Configure Android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text(encoding="utf-8")
+          permission = '<uses-permission android:name="android.permission.INTERNET" />'
+          if permission not in s:
+              s = s.replace('<manifest', '<manifest', 1)
+              pos = s.find('>')
+              s = s[:pos+1] + '\\n    ' + permission + s[pos+1:]
+          s = s.replace('android:label="flutter_app"', 'android:label="حساباتي - ماجد برهوت"')
+          p.write_text(s, encoding="utf-8")
+          PY
+          rm -rf test
+
+      - name: Build release APK
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: majed-accounts-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
